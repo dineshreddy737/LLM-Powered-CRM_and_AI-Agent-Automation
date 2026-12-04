@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172820">
+  <meta name="description" content="Relay CRM for support conversations, team coaching and onboarding.">
+  <title>Relay CRM</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview"><span class="brand-icon">R</span><span>Relay <small>CRM</small></span></a>
+      <nav aria-label="Workspace"><a href="#overview" data-icon="grid">Overview</a><a href="#inbox" data-icon="chat">Inbox</a><a href="#team" data-icon="team">Team performance</a><a href="#onboarding" data-icon="check">Onboarding</a><a href="#knowledge" data-icon="book">Knowledge base</a><a href="#evaluation" data-icon="activity">AI evaluation</a></nav>
+      <div class="sidebar-footer"><span class="workspace-icon">RW</span><div><strong>Relay Workspace</strong><small id="workspace-mode">Connecting…</small></div></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><span id="breadcrumb"></span><div class="top-actions"><span id="connection" class="pill"></span><button id="sign-out" hidden>Sign out</button><span class="avatar">RW</span></div></header>
+      <main id="main" tabindex="-1"></main>
+      <div id="toast" role="status" hidden></div>
+    </div>
+  </div>
+  <dialog id="dialog"></dialog>
+</body>
+</html>
