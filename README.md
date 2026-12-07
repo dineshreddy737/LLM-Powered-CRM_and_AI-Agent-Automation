@@ -50,7 +50,9 @@ npm run evaluate
 npm run dev
 ```
 
-Open http://localhost:3000. The app uses fictional browser-local demo data and rules mode by default. For browser smoke testing, make Playwright and Chromium available in your test environment, then run `npm run test:browser` with the server running. Set `CHROMIUM_PATH` if using a system install. Set `RELAY_URL` to test an accessible deployment or `RELAY_SCREENSHOTS=1` to capture the implementation.
+Open http://localhost:3000. The app opens on the sign-in page. Choose **Explore demo workspace** to use fictional browser-local data in rules mode when private sign-in is unconfigured. For browser smoke testing, make Playwright and Chromium available in your test environment, then run `npm run test:browser` with the server running. Set `CHROMIUM_PATH` if using a system install. Set `RELAY_URL` to test an accessible deployment or `RELAY_SCREENSHOTS=1` to capture the implementation.
+
+![Private login and public demo entry](docs/screenshots/login.png)
 
 ## Configuration
 
@@ -61,7 +63,9 @@ Open http://localhost:3000. The app uses fictional browser-local demo data and r
 | `OPENAI_API_KEY` | Server-only provider credential |
 | `OPENAI_MODEL` | Optional model override, defaults to `gpt-4.1-mini` |
 
-Apply [db/schema.sql](db/schema.sql) to a fresh Supabase project, disable public sign-ups, and provision email/password users. Set the Supabase variables together to enable private workspaces. Add the OpenAI key to enable model mode for authenticated accounts. Model calls have an output budget, a timeout and a shared per-account quota. Configure project spending limits in OpenAI before enabling model mode. The public rules endpoint also has a best-effort per-instance request limit. Never commit credentials.
+Apply [db/schema.sql](db/schema.sql) to a fresh Supabase project, disable public sign-ups, and provision email/password users. Set the Supabase variables together to enable private workspaces. Add the OpenAI key to enable model mode for authenticated accounts. Supabase Auth stores password hashes. The server exchanges sign-in credentials for a short-lived HttpOnly, SameSite cookie. The browser never stores passwords or reads the access token. Workspace access uses the signed-in identity and existing database row-level security. Users sign in again when the session expires.
+
+Live model workflows cover support chat, performance coaching, operations summaries, human-review suggestions, onboarding guidance and knowledge article feedback. Recommendations are drafts and never update records automatically. Model calls have an output budget, a timeout and a shared per-account quota. Configure project spending limits in OpenAI before enabling model mode. The public rules endpoint also has a best-effort per-instance request limit. Never commit credentials.
 
 The browser voice feature is turn-by-turn and depends on browser support and microphone permission. The browser vendor may process audio. Review and submit the transcript manually.
 

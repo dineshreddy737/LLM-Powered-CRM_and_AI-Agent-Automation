@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import agent from './api/agent.js';
+import session from './api/session.js';
+import workspace from './api/workspace.js';
+
+const endpoints = new Map([['/api/agent',agent],['/api/session',session],['/api/workspace',workspace]]);
 
 try { loadEnvFile('.env'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const files = { '/': ['index.html', 'text/html'], '/styles.css': ['styles.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/seed.js': ['seed.js', 'text/javascript'], '/handoff.js': ['handoff.js', 'text/javascript'], '/evaluation.json': ['evaluation.json', 'application/json'] };
@@ -10,12 +14,13 @@ createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if (path === '/api/agent') {
+    const endpoint = endpoints.get(path);
+    if (endpoint) {
       const parts = [];
       let size = 0;
       for await (const part of req) {
         size += part.length;
-        if (size > 140000) {
+        if (size > (path === '/api/workspace' ? 1000000 : path === '/api/session' ? 4096 : 140000)) {
           res.writeHead(413, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Request is too large.' }));
           return;
         }
@@ -24,7 +29,7 @@ createServer(async (req, res) => {
       req.body = Buffer.concat(parts).toString() || undefined;
       res.status = status => { res.statusCode = status; return res; };
       res.json = data => res.setHeader('Content-Type', 'application/json').end(JSON.stringify(data));
-      await agent(req, res);
+      await endpoint(req, res);
       return;
     }
     const file = files[path];

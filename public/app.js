@@ -22,7 +22,7 @@ function icon(name) { return `<span class="icon" aria-hidden="true"><svg viewBox
 for (const link of document.querySelectorAll('[data-icon]')) link.insertAdjacentHTML('afterbegin',icon(link.dataset.icon));
 const pages = { overview:'Overview', inbox:'AI support chat', review:'Human review', team:'Team performance', onboarding:'Onboarding', knowledge:'Knowledge base', evaluation:'AI evaluation', settings:'Settings' };
 let demoSnapshot;
-let cfg, session, state, revision, selected, coaching, busy = false, notice, report, reportError, query = '', selectedReview;
+let cfg, session, demo = false, state, revision, selected, coaching, busy = false, notice, report, reportError, query = '', selectedReview;
 const scenario = {
   invoice:{title:'Download an invoice', label:'Routine question', question:'Where can I download my invoices?'},
   compromise:{title:'Suspected compromise',label:'Sensitive request',question:'Our workspace was taken over. I need help changing the password.'},
@@ -54,14 +54,10 @@ function upgrade(workspace) {
 async function json(url, options) {
   const response = await fetch(url, options);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error_description || result.message || result.error || 'The request failed.');
+  if (!response.ok) throw Object.assign(new Error(result.error || 'The request failed.'),{status:response.status});
   return result;
 }
 const post = body => ({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-function supabase(path, options = {}) {
-  const headers = { apikey:cfg.auth.key, ...(session && { Authorization:`Bearer ${session.access_token}` }), ...options.headers };
-  return json(cfg.auth.url + path, { ...options, headers });
-}
 function toast(message) {
   const node = $('#toast');
   node.textContent = message;
@@ -71,9 +67,24 @@ function toast(message) {
 }
 
 async function load() {
-  const rows = await supabase('/rest/v1/workspaces?select=data,revision');
-  state = upgrade(rows[0]?.data ?? emptyWorkspace());
-  revision = rows[0]?.revision ?? null;
+  const workspace = await json('/api/workspace');
+  state = upgrade(workspace.data ?? emptyWorkspace());
+  revision = workspace.revision;
+  session = true;
+}
+function enterDemo() {
+  demo = true;
+  demoSnapshot = localStorage.getItem(storageKey);
+  state = upgrade(read(storageKey,sample()));
+  sessionStorage.setItem('relay-demo','true');
+  render();
+}
+function closeWorkspace() {
+  session = demo = false;
+  sessionStorage.removeItem('relay-demo');
+  state = selected = selectedReview = coaching = null;
+  assistance.clear();
+  render();
 }
 async function save(next) {
   if (!cfg.auth) {
@@ -92,28 +103,13 @@ async function save(next) {
     if (navigator.locks) await navigator.locks.request(storageKey,write);
     else write();
   } else {
-    const body = { data:next, revision:(revision ?? -1) + 1 };
-    const options = post(body);
-    options.headers.Prefer = 'return=representation';
-    let rows;
-    if (revision === null) {
-      try { rows = await supabase('/rest/v1/workspaces', options); }
-      catch (error) {
-        const current = await supabase('/rest/v1/workspaces?select=revision');
-        if (!current.length) throw error;
-        await load();
-        render();
-        throw new Error('Another tab created the workspace. The latest version was loaded. Try again.');
-      }
-    } else {
-      rows = await supabase(`/rest/v1/workspaces?revision=eq.${revision}`, {...options, method:'PATCH'});
+    try {
+      const saved = await json('/api/workspace',post({data:next,revision}));
+      revision = saved.revision;
+    } catch (error) {
+      if (error.status === 409) { await load(); render(); }
+      throw error;
     }
-    if (!rows.length) {
-      await load();
-      render();
-      throw new Error('Another tab updated this workspace. The latest version was loaded. Try again.');
-    }
-    revision = rows[0].revision;
   }
   state = next;
 }
@@ -144,7 +140,7 @@ function overview() {
   return `<section class="hero"><div><span class="eyebrow">Support workspace</span><h1>Support operations</h1><p>Answer customer questions, review escalations and track team performance.</p></div><a class="button primary" href="#inbox">Open AI support chat ${icon('arrow')}</a></section>
     <section class="metrics" aria-label="Workspace metrics">${metric('Conversations',state.tickets.length,'All recorded conversations','chat')}${metric('AI-assisted resolutions',answers.length,'Marked resolved with a grounded answer','check')}${metric('Escalated conversations',reviews.length,ratio(reviews.length,state.tickets.length) + ' of conversations','team')}${metric('Open human reviews',reviews.filter(t => t.review.status !== 'Resolved').length,'Awaiting or in review','check')}${metric('Resolved human reviews',reviews.filter(t => t.review.status === 'Resolved').length,'Closed by a reviewer','check')}${metric('Grounded answer rate',ratio(answered.filter(x => x.sources > 0).length,answered.length),'Among recorded support answers','book')}${metric('Average workflow latency',average,'Recent recorded support turns','activity')}</section>
     ${demos()}
-    <div class="columns"><section class="panel pad"><div class="section-head"><h2>Recent conversations</h2><a href="#inbox">View inbox →</a></div>
+    <section class="panel assistant-overview"><h2>Operations assistant</h2>${assistantPanel('overview')}</section><div class="columns"><section class="panel pad"><div class="section-head"><h2>Recent conversations</h2><a href="#inbox">View inbox →</a></div>
     ${state.tickets.slice(0,5).map(t => `<div class="list-row"><span class="avatar">${initials(t.name)}</span><div class="grow"><h3>${escape(t.subject)}</h3><p class="muted">${escape(t.name)} · ${escape(t.channel)}</p></div>${status(t)}</div>`).join('') || empty('No conversations yet.')}</section>
     <section class="panel pad"><div class="section-head"><h2>Onboarding progress</h2><a href="#onboarding">View all →</a></div>
     ${active.slice(0,4).map(o => `<div class="list-row"><div class="grow"><h3>${escape(o.name)}</h3><progress aria-label="${escape(o.name)} progress" value="${o.done.length}" max="${checklists[o.type].length}"></progress><p class="muted">${escape(o.type)} · ${o.done.length} of ${checklists[o.type].length} steps</p></div></div>`).join('') || empty('No onboarding in progress.')}</section></div>`;
@@ -174,7 +170,7 @@ function reviewQueue() {
       ${entries.map(t => `<button type="button" class="ticket" data-action="open-review" data-id="${escape(t.id)}" ${t.id === selectedReview ? 'aria-current="true"' : ''}><span class="grow"><strong>${escape(t.name)}</strong><br><small>${escape(reasons[t.review.reason])}</small></span>${badge(t.review.status,t.review.priority==='High')}</button>`).join('') || empty('No tickets yet. Run a sensitive or unsupported demo question to create one.')}</section>
     <section class="panel pad">${r ? `<div class="section-head"><div><h2>${escape(t.subject)}</h2><p class="muted">${escape(t.name)} · ${escape(r.id)}</p></div>${badge(r.priority + ' priority',r.priority==='High')}</div>
       <dl class="detail"><dt>Escalation reason</dt><dd>${escape(reasons[r.reason])}</dd><dt>Original question</dt><dd>${escape(r.question)}</dd><dt>Status</dt><dd>${escape(r.status)}</dd><dt>Created</dt><dd>${date(r.createdAt)}</dd><dt>Updated</dt><dd>${date(r.updatedAt)}</dd><dt>Reviewer</dt><dd>${escape(r.reviewer || 'Unassigned')}</dd></dl>
-      <h3>Conversation history</h3>${messageList(t)}
+      ${assistantPanel('review',t.id)}<h3>Conversation history</h3>${messageList(t)}
       <h3>Review history</h3><ul class="review-history">${r.actions.map(a => `<li>${escape(a.type)} · ${date(a.at)}${a.by ? ' · ' + escape(a.by) : ''}</li>`).join('')}</ul>
       ${r.notes.map(n => `<p class="review-note"><strong>${escape(n.kind)}</strong> · ${escape(n.by)} · ${date(n.at)}<br>${escape(n.text)}</p>`).join('')}
       <form id="review-form">${r.status === 'Resolved' ? '<button type="submit" name="action" value="Reopen">Reopen ticket</button>' : `<label class="field">Assigned reviewer<input name="reviewer" maxlength="100" value="${escape(r.reviewer)}"></label><label class="field">Reviewer or resolution note<textarea name="note" maxlength="1000"></textarea></label><label class="field">Human reply<textarea name="reply" maxlength="2000"></textarea></label><div class="actions"><button type="submit" name="action" value="Save">Save review</button><button type="submit" class="primary" name="action" value="Resolve">Resolve ticket</button></div>`}</form>` : empty('Select a ticket to review its details.')}</section></div>`;
@@ -189,11 +185,11 @@ function team() {
 
 function onboarding() {
   return head('Onboarding','Track setup and readiness for new clients and support agents.',button('Start onboarding','new-onboarding','',true)) +
-  `<div class="cards">${state.onboarding.map(o => `<section class="panel pad"><div class="section-head"><div><h2>${escape(o.name)}</h2><p class="muted">${escape(o.email)}</p></div>${badge(o.done.length === checklists[o.type].length ? 'Complete' : o.type)}</div><progress aria-label="${escape(o.name)} progress" value="${o.done.length}" max="${checklists[o.type].length}"></progress>${checklists[o.type].map((task,index) => `<label class="check"><input type="checkbox" data-id="${escape(o.id)}" data-step="${index}" ${o.done.includes(index) ? 'checked' : ''}>${task}</label>`).join('')}</section>`).join('') || empty('Start a client or agent onboarding checklist.')}</div>`;
+  `<div class="cards">${state.onboarding.map(o => `<section class="panel pad"><div class="section-head"><div><h2>${escape(o.name)}</h2><p class="muted">${escape(o.email)}</p></div>${badge(o.done.length === checklists[o.type].length ? 'Complete' : o.type)}</div><progress aria-label="${escape(o.name)} progress" value="${o.done.length}" max="${checklists[o.type].length}"></progress>${checklists[o.type].map((task,index) => `<label class="check"><input type="checkbox" data-id="${escape(o.id)}" data-step="${index}" ${o.done.includes(index) ? 'checked' : ''}>${task}</label>`).join('')}${assistantPanel('onboarding',o.id)}</section>`).join('') || empty('Start a client or agent onboarding checklist.')}</div>`;
 }
 
 function articleMarkup(a) {
-  return `<article class="panel pad"><div class="section-head"><h2><a href="${escape(routeArticle(a.id))}">${escape(a.title)}</a></h2>${badge(a.id)}</div><p class="muted">${escape(a.category || 'General')}${a.updatedAt ? ' · Updated ' + escape(a.updatedAt) : ''}</p><p class="result">${escape(a.text)}</p><div class="tags">${(a.tags || []).map(tag => `<span>${escape(tag)}</span>`).join('')}</div><div class="actions">${button('Edit','edit-article',a.id)}${button('Delete','delete-article',a.id)}</div></article>`;
+  return `<article class="panel pad"><div class="section-head"><h2><a href="${escape(routeArticle(a.id))}">${escape(a.title)}</a></h2>${badge(a.id)}</div><p class="muted">${escape(a.category || 'General')}${a.updatedAt ? ' · Updated ' + escape(a.updatedAt) : ''}</p><p class="result">${escape(a.text)}</p><div class="tags">${(a.tags || []).map(tag => `<span>${escape(tag)}</span>`).join('')}</div><div class="actions">${button('Edit','edit-article',a.id)}${button('Delete','delete-article',a.id)}</div>${assistantPanel('knowledge',a.id)}</article>`;
 }
 function knowledge() {
   let id = location.hash.split('/')[1];
@@ -237,19 +233,47 @@ function settings() {
   return head('Settings','Manage this browser’s display and view the workspace configuration.') + `<div class="columns equal"><section class="panel"><h2>Appearance</h2><label class="field">Color theme<select id="theme-select">${['system','light','dark'].map(value => `<option value="${value}" ${document.documentElement.dataset.theme === value ? 'selected' : ''}>${value[0].toUpperCase()+value.slice(1)}</option>`).join('')}</select></label></section><section class="panel"><h2>Runtime</h2><dl class="detail"><dt>Storage</dt><dd>${cfg.auth ? 'Private Supabase workspace' : 'Browser-local demo'}</dd><dt>AI mode</dt><dd>${cfg.model === 'openai' ? 'OpenAI with validated quotes and rules fallback' : 'Rules with lexical retrieval'}</dd><dt>Access</dt><dd>${cfg.auth ? 'Requires a provisioned account' : 'Public demo · use fictional data only'}</dd></dl><p class="muted">Provider settings are managed by the deployment administrator.</p></section></div>`;
 }
 
+const assistance = new Map();
+const assistanceLabels = {overview:'Operations summary',review:'Review guidance',onboarding:'Onboarding guidance',knowledge:'Article feedback'};
+function assistantPanel(kind,id = '') {
+  const result = assistance.get(kind + ':' + id);
+  return `<div class="crm-assistant">${button('Generate ' + assistanceLabels[kind].toLowerCase(),'assist-' + kind,id)}${result ? `<p class="result">${escape(result.answer)}</p><p class="sources">${result.mode === 'openai' ? 'OpenAI draft' : result.mode === 'fallback' ? 'Rules fallback' : 'Rules guidance'} · Review before using</p>` : ''}</div>`;
+}
+function assistantRequest(kind,id) {
+  if (kind === 'overview') {
+    const reviews = state.tickets.filter(t=>t.review);
+    const pending = reviews.filter(t=>t.review.status !== 'Resolved').length;
+    return {conversations:state.tickets.length,pending,resolved:reviews.length-pending};
+  }
+  if (kind === 'review') {
+    const {reason,priority,status} = state.tickets.find(t=>t.id===id).review;
+    return {reason,priority,status};
+  }
+  if (kind === 'onboarding') {
+    const o = state.onboarding.find(item=>item.id===id);
+    return {type:o.type,remaining:checklists[o.type].filter((_,index)=>!o.done.includes(index))};
+  }
+  const {title,text} = state.articles.find(a=>a.id===id);
+  return {title,text};
+}
+function loginPage() {
+  return `<div class="login-layout"><section class="login-intro"><span class="eyebrow">Relay CRM</span><h1>Your customer support workspace</h1><p>Manage conversations, review escalations, and use guided workflows for onboarding and team coaching.</p></section><section class="panel login-card"><h2>Sign in</h2><p class="muted">Use the email and password issued by your workspace administrator.</p>${cfg.auth ? '' : '<p class="login-notice">Private sign-in awaits deployment configuration. You can explore the CRM with fictional demo data.</p>'}<form id="login-form">${field('Email','email','email','','autocomplete="username" maxlength="254" spellcheck="false"')}${field('Password','password','password','','autocomplete="current-password" maxlength="1024"')}<button class="primary" type="submit" ${cfg.auth ? '' : 'disabled'}>Sign in</button></form>${cfg.auth ? '' : `<div class="login-demo">${button('Explore demo workspace','enter-demo')}</div>`}</section></div>`;
+}
 function render() {
   const route = page();
   $('#breadcrumb').textContent = pages[route];
   $('#connection').textContent = cfg?.auth ? (cfg.model === 'openai' ? 'OpenAI configured' : 'Rules mode') : 'Demo workspace';
   $('#workspace-mode').textContent = cfg?.auth ? 'Private workspace' : 'Sample data · local storage';
-  $('#sign-out').hidden = !session;
+  $('#sign-out').hidden = !session && !demo;
+  $('#sign-out').textContent = demo ? 'Exit demo' : 'Sign out';
+  document.body.classList.toggle('login-screen',!state);
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + route) link.setAttribute('aria-current','page');
     else link.removeAttribute('aria-current');
   }
-  if (cfg?.auth && !session) {
-    main.innerHTML = `<section class="panel pad auth"><h1>Sign in</h1><p class="muted">Use the account issued by your workspace administrator.</p><form id="login-form">${field('Email','email','email')}${field('Password','password','password')}<button class="primary" type="submit">Sign in</button></form></section>`;
-  } else if (state) {
+  if (!state) {
+    if (cfg) main.innerHTML = loginPage();
+  } else {
     main.innerHTML = {overview,inbox,review:reviewQueue,team,onboarding,knowledge,evaluation,settings}[route]();
   }
 }
@@ -271,7 +295,7 @@ async function task(control, callback) {
   const label = control?.textContent;
   if (control) { control.disabled = true; control.textContent = 'Working…'; }
   main.setAttribute('aria-busy','true');
-  try { await callback(); } catch (error) { toast(error.message); }
+  try { await callback(); } catch (error) { if (error.status === 401 && session) closeWorkspace(); toast(error.message); }
   finally { busy = false; main.removeAttribute('aria-busy'); if (control) { control.disabled = false; control.textContent = label; } }
 }
 async function mutate(callback) {
@@ -281,8 +305,7 @@ async function mutate(callback) {
   render();
 }
 async function agent(payload) {
-  const request = post({...payload, articles:state.articles});
-  if (session) request.headers.Authorization = `Bearer ${session.access_token}`;
+  const request = post(payload.workflow === 'assist' ? payload : {...payload, articles:state.articles});
   return json('/api/agent',request);
 }
 function log(next, workflow, result) {
@@ -330,15 +353,25 @@ document.addEventListener('click', event => {
   if (!control) return;
   const {action,id} = control.dataset;
   if (control.id === 'sign-out' && !busy) {
-    session = null;
-    sessionStorage.removeItem('relay-session');
-    state = null;
-    selected = coaching = null;
-    render();
+    void task(control,async () => {
+      if (session) await json('/api/session',post({action:'logout'}));
+      closeWorkspace();
+    });
     return;
   }
+  if (action === 'enter-demo' && !cfg.auth) { enterDemo(); return; }
   if (action === 'close-dialog') { if (!busy) dialog.close(); return; }
   if (!state || busy) return;
+  if (action?.startsWith('assist-')) {
+    const kind = action.slice(7);
+    void task(control,async () => {
+      const result = await agent({workflow:'assist',kind,facts:assistantRequest(kind,id)});
+      await mutate(next => log(next,assistanceLabels[kind],result));
+      assistance.set(kind + ':' + id,result);
+      render();
+    });
+    return;
+  }
   if (['new-ticket','new-onboarding','edit-person','edit-article','delete-article'].includes(action)) { edit(action,id); return; }
   if (action === 'scenario') {
     const demo = scenario[id];
@@ -417,10 +450,8 @@ document.addEventListener('submit', event => {
     void task(event.submitter, async () => {
       const {email} = extract(target);
       const password = new FormData(target).get('password');
-      session = await supabase('/auth/v1/token?grant_type=password',post({email,password}));
-      try { await load(); }
-      catch (error) { session = null; throw error; }
-      sessionStorage.setItem('relay-session',JSON.stringify({access_token:session.access_token,expires_at:session.expires_at}));
+      await json('/api/session',post({action:'login',email,password}));
+      await load();
       render();
     });
     return;
@@ -478,15 +509,11 @@ async function start() {
   try {
     main.innerHTML = '<p class="empty" role="status">Loading workspace…</p>';
     cfg = await json('/api/agent');
+    sessionStorage.removeItem('relay-session');
     if (cfg.auth) {
-      const previous = JSON.parse(sessionStorage.getItem('relay-session') || 'null');
-      if (previous && previous.expires_at > Date.now() / 1000) {
-        session = previous;
-        try { await load(); } catch (error) { session = null; toast(error.message); }
-      }
-    } else {
-      demoSnapshot = localStorage.getItem(storageKey);
-      state = upgrade(read(storageKey,sample()));
+      try { await load(); } catch (error) { if (error.status !== 401) toast(error.message); }
+    } else if (sessionStorage.getItem('relay-demo') === 'true') {
+      enterDemo();
     }
     render();
     json('/evaluation.json').then(data => { report = data; if (page() === 'evaluation' && !busy) render(); }).catch(() => {
