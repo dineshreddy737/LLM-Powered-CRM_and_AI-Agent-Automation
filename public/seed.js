@@ -1,17 +1,26 @@
+const updatedAt = '2026-12-07';
+const article = (id,title,category,tags,text) => ({id,title,category,tags,text,updatedAt});
 export const articles = [
-  { id: 'kb-plans', title: 'Plans and billing', text: 'Relay plans are billed monthly. Workspace admins can download invoices from Settings → Billing. To change billing details, contact the account owner. Refund requests require a human review.' },
-  { id: 'kb-onboarding', title: 'Workspace onboarding', text: 'To onboard a client, confirm the primary contact, configure the workspace, run a handoff call, and confirm readiness. To onboard a support agent, verify their account, assign training, shadow a conversation, and confirm readiness.' },
-  { id: 'kb-access', title: 'Account access and passwords', text: 'For a forgotten password, use the password reset link on the workspace sign-in page if provided by your identity provider. Ask your workspace admin for a fresh invite if the original has expired. Never share credentials or reset codes in chat.' },
-  { id: 'kb-voice', title: 'Using voice support', text: 'Voice support uses your browser microphone to transcribe a turn. Review the transcript before sending. The agent can read its response aloud when speech synthesis is supported. Allow microphone access on the trusted workspace origin.' },
-  { id: 'kb-response', title: 'Support team coaching guide', text: 'Aim for customer satisfaction of at least 90%, first response under 10 minutes, and resolution of at least 80% of handled conversations. Review sample conversations with the agent and agree on one measurable coaching goal. Managers make final decisions.' },
-  { id: 'kb-escalate', title: 'When to escalate', text: 'Route suspected fraud, security concerns, refund requests and requests for a human to the support team. Include the customer’s stated issue and avoid collecting payment details, passwords or sensitive account information.' }
+  article('KB-001','Download invoices','Billing',['invoice','download','receipt'], 'Open Settings → Billing → Invoices. Select the billing month and choose Download PDF. Only billing administrators can download workspace invoices.'),
+  article('KB-002','Update billing details','Billing',['billing details','payment method','billing address','credit card'], 'Open Settings → Billing → Payment details. A billing administrator can edit the billing address or update the payment method through the secure billing page.'),
+  article('KB-003','Reset your password','Account access',['forgot password','password reset','sign in','forgotten password'], 'On the Relay sign-in page, choose Forgot password and enter your registered email address. Follow the reset link from your inbox. Do not share verification codes.'),
+  article('KB-004','Invite team members','Account access',['invite','invitation','expired invite','team member'], 'Open Settings → Team and select Invite member. Enter their work email and choose a role. If an invitation expired, a workspace admin can send a fresh invite from the pending invitations list.'),
+  article('KB-005','Onboard a new client','Getting started',['client onboarding','customer onboarding','checklist'], 'Open Onboarding and start a Client checklist. Confirm the primary contact, configure the workspace, run a handoff call, and confirm readiness.'),
+  article('KB-006','Set up a workspace','Getting started',['workspace setup','create workspace','new workspace','timezone'], 'Open Settings → Workspace and select Create workspace. Give it a fictional company name, choose the default timezone, and save. Add team members from Settings → Team.'),
+  article('KB-007','Allow microphone access','Channels',['microphone','dictation','voice support','mic permission'], 'Open your browser site permissions and allow microphone access for your Relay workspace. Return to the conversation, select Use microphone, and review your transcript before sending.'),
+  article('KB-008','Manage notification preferences','Preferences',['notification','alert','email notification','mute'], 'Open Settings → Notifications. Turn off email notifications or choose the daily digest. Save your changes before leaving the page.'),
+  article('KB-009','Compare subscription plans','Billing',['plan','subscription','pricing','tier'], 'The fictional Starter plan supports five seats. The Team plan supports 25 seats and includes reporting. Both plans use monthly billing.'),
+  article('KB-010','Supported integrations','Integrations',['integration','slack','webhook','csv export'], 'Relay supports fictional Slack notifications, outbound webhooks, and CSV exports. Manage these connections in Settings → Integrations.'),
+  {...article('kb-response','Support team coaching guide','Internal',['coaching','resolution','satisfaction'], 'Aim for customer satisfaction of at least 90%, first response under 10 minutes, and resolution of at least 80%. Review sample conversations and agree on one measurable coaching goal.'),internal:true}
 ];
+
 export const checklists = {
   Client: ['Confirm primary contact', 'Configure workspace', 'Run handoff call', 'Confirm readiness'],
   Agent: ['Verify account', 'Assign training', 'Shadow conversation', 'Confirm readiness']
 };
 export function sample() {
   return {
+    catalogVersion:2,
     people: [
       {id:'p1', name:'Maya Patel', email:'maya@example.test', handled:48, resolved:45, csat:97, response:4},
       {id:'p2', name:'Jordan Lee', email:'jordan@example.test', handled:39, resolved:32, csat:91, response:8},
@@ -32,5 +41,5 @@ export function sample() {
   };
 }
 export function emptyWorkspace() {
-  return { people:[], onboarding:[], tickets:[], articles:structuredClone(articles), runs:[] };
+  return { catalogVersion:2, people:[], onboarding:[], tickets:[], articles:structuredClone(articles), runs:[] };
 }

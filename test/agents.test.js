@@ -5,7 +5,7 @@ import { retrieve, runAgent } from '../lib/agents.js';
 import handler from '../api/agent.js';
 
 test('billing retrieval ranks the relevant policy first', () => {
-  assert.equal(retrieve('Where are our invoices?', articles)[0].id, 'kb-plans');
+  assert.equal(retrieve('Where are our invoices?', articles)[0].id, 'KB-001');
 });
 test('retrieval can match a section beyond the first chunk', () => {
   const sources = retrieve('warranty', [{id:'1',title:'Guide',text:'generic '.repeat(150) + 'Warranty lasts two years.'}]);
@@ -14,7 +14,7 @@ test('retrieval can match a section beyond the first chunk', () => {
 test('demo returns grounded policy and timing', async () => {
   const run = await runAgent({workflow:'support',message:'My invitation expired',articles});
   assert.match(run.answer, /fresh invite/);
-  assert.equal(run.sources[0].id,'kb-access');
+  assert.equal(run.sources[0].id,'KB-004');
   assert.equal(run.mode,'rules');
   assert.equal(run.escalation,false);
   assert.ok(run.latencyMs > 0);
