@@ -7,6 +7,20 @@ const config = () => ({
 });
 const error = (res, status, message) => res.status(status).json({ error: message });
 const sized = (value, size) => typeof value === 'string' && value.trim().length > 0 && value.length <= size;
+const articleId = /^[a-zA-Z0-9_-]{1,100}$/;
+const validArticle = a => a && typeof a.id === 'string' && articleId.test(a.id) && sized(a.title,100) && sized(a.text,3000)
+  && (a.category === undefined || sized(a.category,60))
+  && (a.internal === undefined || typeof a.internal === 'boolean')
+  && (a.tags === undefined || Array.isArray(a.tags) && a.tags.length <= 15 && a.tags.every(tag => sized(tag,60)));
+const demoWindow = new Map();
+function demoQuota(ip, now = Date.now()) {
+  if (demoWindow.size >= 1000) for (const [key, slot] of demoWindow) if (slot.until <= now) demoWindow.delete(key);
+  if (!demoWindow.has(ip) && demoWindow.size >= 1000) return false;
+  const current = demoWindow.get(ip);
+  const slot = current?.until > now ? current : { until:now+60000,count:0 };
+  demoWindow.set(ip,slot);
+  return ++slot.count <= 60;
+}
 const bounded = (x, limit) => Number.isFinite(x) && x >= 0 && x <= limit;
 
 export default async function handler(req, res) {
@@ -36,10 +50,11 @@ export default async function handler(req, res) {
   }
   if (workflow === 'coach' && (!metrics || !bounded(metrics.handled, 100000) || !bounded(metrics.resolved, metrics.handled)
       || !bounded(metrics.csat, 100) || !bounded(metrics.response, 1440))) return error(res, 400, 'Enter valid performance metrics.');
-  if (!Array.isArray(articles) || articles.length > 30 || !articles.every(a => a && sized(a.id,100) && sized(a.title,100) && sized(a.text,3000))
+  if (!Array.isArray(articles) || articles.length > 30 || !articles.every(validArticle) || new Set(articles.map(a => a.id)).size !== articles.length
       || !Array.isArray(history) || history.length > 6 || !history.every(m => m && ['user','agent'].includes(m.role) && sized(m.text,2000))) {
     return error(res, 400, 'Invalid knowledge articles or conversation history.');
   }
+  if (!connected && !demoQuota(req.headers?.['x-vercel-forwarded-for'] || req.socket?.remoteAddress || 'local')) return error(res,429,'Too many requests. Try again in a minute.');
   if (connected) {
     const authorization = req.headers.authorization;
     if (!authorization?.startsWith('Bearer ')) return error(res, 401, 'Sign in before using this workspace.');
