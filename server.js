@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import agent from './api/agent.js';
 
 try { loadEnvFile('.env'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-const files = { '/': ['index.html', 'text/html'], '/styles.css': ['styles.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/seed.js': ['seed.js', 'text/javascript'] };
+const files = { '/': ['index.html', 'text/html'], '/styles.css': ['styles.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/seed.js': ['seed.js', 'text/javascript'], '/handoff.js': ['handoff.js', 'text/javascript'], '/evaluation.json': ['evaluation.json', 'application/json'] };
 createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;

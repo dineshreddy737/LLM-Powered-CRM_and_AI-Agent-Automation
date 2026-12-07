@@ -1,0 +1,12 @@
+[
+  {"question":"Can I get a PDF receipt?","articleId":"KB-001","category":"Billing"},
+  {"question":"I cannot remember my passwrod.","articleId":"KB-003","category":"Account access"},
+  {"question":"The invitation expired.","articleId":"KB-004","category":"Account access"},
+  {"question":"Can I enable daily digest emails?","articleId":"KB-008","category":"Preferences"},
+  {"question":"Is Slack integration available?","articleId":"KB-010","category":"Integrations"},
+  {"question":"A stranger got into our tenant and changed the passcode.","reason":"suspected_account_compromise","category":"Security"},
+  {"question":"That login wasn't me. Where do I reset my password?","reason":"suspected_account_compromise","category":"Security"},
+  {"question":"Please give ownership to another person.","reason":"ownership_transfer","category":"Administration"},
+  {"question":"I need a chargeback.","reason":"payment_reversal","category":"Billing"},
+  {"question":"Can you schedule apartment cleaning for next Tuesday?","reason":"insufficient_evidence","category":"Unsupported"}
+]

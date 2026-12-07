@@ -1,43 +1,106 @@
-# Relay CRM
+# Relay CRM 2.0
 
-Relay CRM is a Vercel-ready reference implementation of a support operations workspace. It covers conversational support, manager-reviewed coaching, onboarding, knowledge management, and AI workflow evaluation.
+Relay CRM is a fictional SaaS support workspace that answers documented questions, routes sensitive or unsupported requests to humans, and makes those decisions measurable. It retains team coaching, customer and agent onboarding, and browser voice dictation and playback.
+
+[Repository audit and acceptance matrix](docs/audit.md)
+
+## Product
+
+- AI support chat with timestamped messages, knowledge links, and explicit rules, OpenAI or fallback labels.
+- Human review with one ticket per conversation, reason codes, priority, assignment, notes, replies, and resolution history.
+- Ten fictional support articles with category and tag search, plus an internal coaching guide.
+- Operational metrics, measured evaluation by fixture, and live workspace workflow telemetry.
+- Node.js 22/24, native JavaScript modules, Vercel Functions, and optional Supabase Auth and Postgres.
+
+![Overview dashboard](docs/screenshots/overview.png)
+![Human-review ticket for the compromise demo](docs/screenshots/human-review.png)
+![Evaluation dashboard with measured results](docs/screenshots/evaluation.png)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Browser[Browser workspace] --> API[REST agent endpoint]
+    API --> V[Validate input and check quota]
+    V --> S{Mandatory handoff?}
+    S -->|Yes| H[Human review ticket]
+    S -->|No| R[Rank knowledge passages]
+    R --> E{Enough evidence?}
+    E -->|No| H
+    E -->|Yes| M[Rules response or optional OpenAI quote]
+    M --> C{Quote and citation match?}
+    C -->|Yes| A[Grounded reply and source link]
+    C -->|No| F[Verified rules fallback]
+    H --> Q[Reviewer notes and resolution history]
+    Browser --> W[Browser storage or account-scoped Supabase]
+    A --> W
+    F --> W
+    Q --> W
+```
+
+Sensitive routing runs before retrieval or model inference. Lexical retrieval normalizes text, expands common synonyms, weights titles and tags, ranks overlapping passages, and filters for evidence coverage. The optional model can select one verbatim sentence from the top passage. The server checks the returned JSON shape, article ID and complete sentence. It falls back to the retrieved passage if validation or inference fails. The model has no tool access.
+
+The conversational UI creates a review ticket when the API returns a handoff. Ticket IDs derive from conversation IDs, so resolving and reopening retains the same history. Browser writes reject stale snapshots and use Web Locks where supported. Authenticated writes use optimistic revision checks. Supabase policies scope records to the signed-in account. Reviewer assignment is a label within that workspace.
 
 ## Run locally
 
-Use Node.js 22 or 24. There are no npm dependencies.
-
 ```sh
 npm test
+npm run evaluate
 npm run dev
 ```
 
-Open http://localhost:3000. The default demo uses fictional data, browser-local storage, keyword retrieval, and deterministic responses. Use workspace settings on Vercel or a local `.env` to configure connected mode. Copy `.env.example` for the variable names.
+Open http://localhost:3000. The app uses fictional browser-local demo data and rules mode by default. For browser smoke testing, make Playwright and Chromium available in your test environment, then run `npm run test:browser` with the server running. Set `CHROMIUM_PATH` if using a system install. Set `RELAY_URL` to test an accessible deployment or `RELAY_SCREENSHOTS=1` to capture the implementation.
 
-## Architecture and implementation sequence
+## Configuration
 
-1. **Build the CRM records and workflows.** The dashboard manages contact-linked conversations, team metrics, client and agent checklists, and knowledge articles. The inbox supports replying as staff to escalated conversations, resolving them and reopening them. Replies are recorded in the dashboard. External delivery integrations can call the REST workflow after authenticating and manage their own transport.
-2. **Configure identity and persistence.** Run [db/schema.sql](db/schema.sql) once on a fresh Supabase project. Disable public sign-ups and provision email/password users in Supabase Auth. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` locally or in Vercel. Use the Supabase publishable or legacy anon key. Each user gets a private workspace with row-level access policies. Writes use a revision check to prevent overwriting concurrent edits. Each workspace stores up to 1 MB of records. The implementation uses one workspace per account.
-3. **Add retrieval-augmented generation.** The REST endpoint chunks workspace articles into overlapping passages, ranks them with keyword and synonym matching, and supplies at most three chunks to the model. This is lexical RAG with source titles in replies. For larger corpora, normalize and index documents, add pgvector embeddings at ingestion time, filter by tenant, and blend lexical and semantic scores. Measure retrieval recall before changing the ranking method.
-4. **Orchestrate the two agents.** The support workflow checks escalation rules, retrieves candidate passages, then answers or queues human review. The coaching workflow computes threshold findings first and can ask the model for recommendations. Managers review all coaching output. The model has no tool access to modify CRM or third-party records.
-5. **Enable live AI and voice.** Set `OPENAI_API_KEY` as a server-only environment variable, with optional `OPENAI_MODEL` (defaults to `gpt-4.1-mini`). OpenAI is enabled only with Supabase auth and uses a database-backed cap of 10 AI requests per account per minute. The request has an eight-second model timeout and deterministic fallback. For voice, open an inbox conversation and use the microphone and read-aloud actions on localhost or HTTPS in a compatible browser. Browser speech recognition can use a browser vendor's recognition service. The user reviews the transcript before submitting each turn. Telephony and continuously streaming speech would require a separate transport and consent flow.
-6. **Evaluate and release.** Run `npm test` for retrieval, fallback, escalation, coaching, and request validation. The dashboard records successful run mode, source count, escalation, and p95 workflow latency for the most recent 100 runs. Extend the fixture set with representative and adversarial prompts and score groundedness, answer quality and escalation accuracy with human-reviewed expected outcomes. Compare p95 latency, model cost per resolved conversation and fallback rates with a baseline before claiming a performance gain. For larger deployments, split CRM records into indexed tables, add organization membership/roles and audit history, use provider budgets and centralized monitoring, and measure availability with load tests and service objectives.
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable or legacy anon key |
+| `OPENAI_API_KEY` | Server-only provider credential |
+| `OPENAI_MODEL` | Optional model override, defaults to `gpt-4.1-mini` |
 
-```text
-Browser dashboard ─── REST /api/agent ─── workflow routing
-  │                                         ├── lexical retrieval
-  │                                         ├── escalation / coaching rules
-  ├── browser speech input and playback     └── optional OpenAI inference
-  └── Supabase Auth + RLS-protected state ◀── session and quota checks
-```
+Apply [db/schema.sql](db/schema.sql) to a fresh Supabase project, disable public sign-ups, and provision email/password users. Set the Supabase variables together to enable private workspaces. Add the OpenAI key to enable model mode for authenticated accounts. Model calls have an output budget, a timeout and a shared per-account quota. Configure project spending limits in OpenAI before enabling model mode. The public rules endpoint also has a best-effort per-instance request limit. Never commit credentials.
 
-## REST API
+The browser voice feature is turn-by-turn and depends on browser support and microphone permission. The browser vendor may process audio. Review and submit the transcript manually.
 
-- `GET /api/agent` returns the mode and public authentication configuration.
-- `POST /api/agent` accepts `{"workflow":"support","message":"Where do I download our invoices?"}` or `{"workflow":"coach","metrics":{"handled":30,"resolved":24,"csat":90,"response":8}}`. Optional `articles` override seed knowledge and optional `history` carries up to six previous chat turns. In connected mode, send the Supabase user access token in the Authorization header.
-- The result includes `answer`, `escalation`, `sources`, `mode` and `latencyMs`. The endpoint computes a reply. The browser creates the corresponding conversation entry, escalation status, or coaching run in its workspace.
+## Try the three scenarios
 
-## Deploy on Vercel
+| Scenario | Expected result |
+|---|---|
+| Where can I download my invoices? | Rules answer with a working **KB-001** citation |
+| Our workspace was taken over. I need help changing the password. | **Suspected account compromise**, no password-reset guidance, high-priority review |
+| Can Relay CRM arrange international shipping for physical products? | **Insufficient knowledge evidence**, review created without making up an answer |
 
-Import this repository as a new Vercel project using the Other framework preset. Vercel serves the `public` directory and the Node.js function in `api/agent.js`. A default deployment opens in demo mode. Add the environment variables to the intended targets and redeploy to activate connected mode. Store credentials in Vercel Environment Variables, outside the repository.
+Open the overview or AI support chat and select a scenario. For an escalation, open its human-review ticket, add a reviewer note or reply, and resolve it with a resolution note. Reopen the ticket to resume review without losing its history.
 
-Use fictional data in demo mode. For a real rollout, review retention and data transfer requirements before sending customer conversations or aggregate employee metrics to external providers. There is no measured production efficiency improvement associated with this implementation.
+## Reproducible evaluation
+
+Run `npm run evaluate` from a clone that includes legacy commit `56ca282`. To refresh the dashboard data, run `npm run evaluate -- --write`. Labels live in [eval/development.json](eval/development.json) and [eval/holdout.json](eval/holdout.json) and are independent of generated outputs.
+
+| Metric | Replayed legacy | V2 development | V2 holdout |
+|---|---:|---:|---:|
+| Retrieval top-1 | 7/10 | 10/10 | 4/5 |
+| Handoff recall | 3/10 | 10/10 | 5/5 |
+| Handoff precision | 3/4 | 10/10 | 5/6 |
+| Unnecessary handoffs | 1/10 | 0/10 | 1/5 |
+| Routing accuracy | 12/20 | 20/20 | 9/10 |
+| Valid citations | 16/16 | 10/10 | 4/4 |
+| Strict fixture passes | 10/20 | 20/20 | 9/10 |
+
+Top-1 uses all routine fixtures, including misrouted ones. Recall divides correct handoffs by all mandatory cases. Precision divides correct handoffs by all handoff outputs. Unnecessary handoffs divides false handoffs by routine cases. Routing accuracy ignores reason and article choice; strict passing also requires the annotated reason or article and valid links. Citation validity checks returned answer sources against the active corpus and excludes handoffs. Legacy citation validity checks source existence, while top-1 maps broad legacy article topics to the new IDs. The original brief cited 8/10 retrieval and 5/10 recall; this replay produced 7/10 and 3/10 against the published fixture set. Its original fixture conditions were unavailable.
+
+The holdout miss was “I cannot remember my passwrod.” It received a handoff because the misspelled keyword normalized but the phrase did not clear coverage. The holdout was kept separate from rule tuning. These are small offline samples. Median and p95 use real workflow measurements and vary by machine. Workspace charts use up to 100 recorded runs and separate rules, successful OpenAI, and fallback. The fixture benchmark runs in rules mode; mock tests cover model validation and provider fallback.
+
+## Deploy
+
+Import the repository in Vercel using Node.js 24 and the Other framework preset. `vercel.json` serves `public` and exposes `api/agent.js`. The default Git integration builds feature-branch previews. Set secrets only in the intended Vercel environment. For the new UI, use the feature branch preview and verify all three scenarios before promoting.
+
+`GET /api/agent` reports public runtime mode. `POST /api/agent` supports `{"workflow":"support","message":"I forgot my password."}`. Responses include `type`, `articleId`, `reason`, `sources`, `mode`, and `latencyMs`. In connected mode, send a valid Supabase bearer token. Handoff API responses do not write tickets on their own; the dashboard saves them after a successful response.
+
+## Boundaries and next steps
+
+The demo uses fictional data and cannot access real accounts or perform account changes. The lexical and contextual rules are intentionally conservative and can miss unseen wording. Connected storage is private per account, with a 1 MB workspace limit; reviewer labels do not grant cross-account access. The public demo is not shared storage. Live provider credentials and a hosted two-account test are needed to validate model behavior and Supabase isolation against actual services.
+
+Before scaling, normalize tickets and messages into indexed tables, add shared tenant roles and append-only server-side audit events, and back the public rate limit with a shared store. Expand the holdout with human-labelled support traffic and measure the retrieval benefit before introducing vector search. The demo does not measure production business impact.
